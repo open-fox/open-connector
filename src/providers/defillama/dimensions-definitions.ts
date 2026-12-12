@@ -257,7 +257,7 @@ export const dimensionsDefinitions: DefillamaDefinition[] = [
             {
               name: s.string("name returned by DeFiLlama."),
               displayName: s.string("displayName returned by DeFiLlama."),
-              total24h: s.number("total24h returned by DeFiLlama."),
+              total24h: s.nullable(s.number("total24h returned by DeFiLlama.")),
               total7d: s.number("total7d returned by DeFiLlama."),
               change_1d: s.number("change_1d returned by DeFiLlama."),
               change_7d: s.number("change_7d returned by DeFiLlama."),
@@ -319,7 +319,7 @@ export const dimensionsDefinitions: DefillamaDefinition[] = [
             "Result entry returned by DeFiLlama.",
             {
               name: s.string("name returned by DeFiLlama."),
-              total24h: s.number("total24h returned by DeFiLlama."),
+              total24h: s.nullable(s.number("total24h returned by DeFiLlama.")),
               change_1d: s.number("change_1d returned by DeFiLlama."),
             },
             { required: [], additionalProperties: true },
@@ -409,7 +409,7 @@ export const dimensionsDefinitions: DefillamaDefinition[] = [
             "Result entry returned by DeFiLlama.",
             {
               name: s.string("name returned by DeFiLlama."),
-              total24h: s.number("total24h returned by DeFiLlama."),
+              total24h: s.nullable(s.number("total24h returned by DeFiLlama.")),
               change_1d: s.number("change_1d returned by DeFiLlama."),
             },
             { required: [], additionalProperties: true },
@@ -502,8 +502,8 @@ export const dimensionsDefinitions: DefillamaDefinition[] = [
           s.object(
             "Result entry returned by DeFiLlama.",
             {
-              total24h: s.number("24-hour volume"),
-              total48hto24h: s.number("48-hour to 24-hour volume"),
+              total24h: s.nullable(s.number("24-hour volume")),
+              total48hto24h: s.nullable(s.number("48-hour to 24-hour volume")),
               total7d: s.number("7-day volume"),
               total14dto7d: s.number("14-day to 7-day volume"),
               total60dto30d: s.number("60-day to 30-day volume"),
@@ -670,7 +670,7 @@ export const dimensionsDefinitions: DefillamaDefinition[] = [
             {
               name: s.string("name returned by DeFiLlama."),
               displayName: s.string("displayName returned by DeFiLlama."),
-              total24h: s.number("total24h returned by DeFiLlama."),
+              total24h: s.nullable(s.number("total24h returned by DeFiLlama.")),
               total7d: s.number("total7d returned by DeFiLlama."),
               change_1d: s.number("change_1d returned by DeFiLlama."),
               change_7d: s.number("change_7d returned by DeFiLlama."),
@@ -733,7 +733,7 @@ export const dimensionsDefinitions: DefillamaDefinition[] = [
             "Result entry returned by DeFiLlama.",
             {
               name: s.string("name returned by DeFiLlama."),
-              total24h: s.number("total24h returned by DeFiLlama."),
+              total24h: s.nullable(s.number("total24h returned by DeFiLlama.")),
               revenue24h: s.number("revenue24h returned by DeFiLlama."),
               change_1d: s.number("change_1d returned by DeFiLlama."),
               chains: chainsSchema,
@@ -794,7 +794,7 @@ export const dimensionsDefinitions: DefillamaDefinition[] = [
             "Result entry returned by DeFiLlama.",
             {
               name: s.string("name returned by DeFiLlama."),
-              total24h: s.number("total24h returned by DeFiLlama."),
+              total24h: s.nullable(s.number("total24h returned by DeFiLlama.")),
               revenue24h: s.number("revenue24h returned by DeFiLlama."),
               change_1d: s.number("change_1d returned by DeFiLlama."),
               chains: chainsSchema,
@@ -1828,7 +1828,7 @@ export const dimensionsDefinitions: DefillamaDefinition[] = [
                     additionalProperties: s.object(
                       "Value for this key.",
                       {
-                        value: s.number("Total USD value for this line item in the period"),
+                        "value": s.number("Total USD value for this line item in the period"),
                         "by-label": s.nullable(
                           s.object(
                             "Breakdown by label (e.g. Borrow Interest, Liquidation Fees, Flash Loans). Not present for all line items.",
@@ -1856,7 +1856,7 @@ export const dimensionsDefinitions: DefillamaDefinition[] = [
                     additionalProperties: s.object(
                       "Value for this key.",
                       {
-                        value: s.number("Total USD value for this line item in the period"),
+                        "value": s.number("Total USD value for this line item in the period"),
                         "by-label": s.nullable(
                           s.object(
                             "Breakdown by label. Not present for all line items.",
@@ -1884,7 +1884,7 @@ export const dimensionsDefinitions: DefillamaDefinition[] = [
                     additionalProperties: s.object(
                       "Value for this key.",
                       {
-                        value: s.number("Total USD value for this line item in the period"),
+                        "value": s.number("Total USD value for this line item in the period"),
                         "by-label": s.nullable(
                           s.object(
                             "Breakdown by label. Not present for all line items.",

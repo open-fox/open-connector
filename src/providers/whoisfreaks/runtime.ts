@@ -3,7 +3,7 @@ import type { ProviderActionHandlers, ApiKeyProviderContext, ProviderRuntimeHand
 
 import { optionalNumber, optionalRecord, optionalString } from "../../core/cast.ts";
 import { queryParams } from "../../core/request.ts";
-import { ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
+import { isAbortLikeError, ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
 
 type WhoisfreaksRequestPhase = "validate" | "execute";
 type WhoisfreaksActionHandler = ProviderRuntimeHandler<ApiKeyProviderContext>;
@@ -134,7 +134,7 @@ async function whoisfreaksRequest(
     response = await context.fetcher(buildWhoisfreaksUrl(input, context.apiKey), {
       method: "GET",
       headers: {
-        accept: "application/json",
+        "accept": "application/json",
         "user-agent": providerUserAgent,
       },
       signal: context.signal,
@@ -143,7 +143,7 @@ async function whoisfreaksRequest(
   } catch (error) {
     if (error instanceof ProviderRequestError) throw error;
     throw new ProviderRequestError(
-      error instanceof Error && error.name === "AbortError" ? 504 : 502,
+      isAbortLikeError(error) ? 504 : 502,
       error instanceof Error ? `WhoisFreaks request failed: ${error.message}` : "WhoisFreaks request failed",
     );
   }

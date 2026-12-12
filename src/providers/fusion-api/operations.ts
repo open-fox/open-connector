@@ -1,4 +1,6 @@
-import type { ActionDefinition } from "../../core/types.ts";
+import type { ActionDefinition, JsonSchema } from "../../core/types.ts";
+
+import { s } from "../../core/json-schema.ts";
 
 export type FusionApiHttpMethod = "GET" | "POST";
 
@@ -26,9 +28,144 @@ export interface FusionApiOperation {
   successStatuses: number[];
   pathParams: string[];
   inputFields: FusionApiInputField[];
+  inputSchema?: JsonSchema;
+  outputSchema?: JsonSchema;
+}
+
+function nanoBananaResultSchema(requireFileSize = false): JsonSchema {
+  return s.union(
+    [
+      s.requiredObject("The task completed.", {
+        state: s.literal("completed", { description: "Task state." }),
+        data: s.requiredObject("Image generation result.", {
+          images: s.array(
+            s.object(
+              "Generated image.",
+              {
+                url: s.url("Image download URL."),
+                contentType: s.string("Image MIME type."),
+                width: s.number("Image width in pixels when available."),
+                height: s.number("Image height in pixels when available."),
+                fileSize: s.number("Image file size in bytes when available."),
+              },
+              { required: requireFileSize ? ["url", "contentType", "fileSize"] : ["url", "contentType"] },
+            ),
+            { description: "Generated images." },
+          ),
+        }),
+      }),
+      s.requiredObject("The task is processing.", {
+        state: s.literal("processing", { description: "Task state." }),
+        progress: s.number("Task progress."),
+      }),
+      s.requiredObject("The task failed or was not found.", {
+        state: s.stringEnum(["failed", "not_found"], { description: "Task state." }),
+        error: s.string("Error message."),
+      }),
+    ],
+    { description: "Image generation task result." },
+  );
 }
 
 export const fusionApiOperations: FusionApiOperation[] = [
+  {
+    actionName: "ffmpeg_submit",
+    operationType: "write",
+    method: "POST",
+    path: "/v1/ffmpeg/submit",
+    tag: "ffmpeg",
+    description: "Run an FFmpeg command with up to four input URLs and one output. Maximum three minutes per job.",
+    successStatuses: [200],
+    pathParams: [],
+    inputFields: [],
+    inputSchema: s.object(
+      "FFmpeg command and input files.",
+      {
+        inputURLs: s.array(s.url("Input file URL."), {
+          description:
+            "Ordered HTTPS input URLs. in0.mp4 selects the first URL. Maximum 100 MiB per file and 200 MiB total.",
+          minItems: 1,
+          maxItems: 4,
+        }),
+        args: s.array(s.string("One FFmpeg argument."), {
+          description:
+            "Arguments without the executable or shell syntax. Reference inputs as in<index>.<ext> and put the output filename last. Maximum 16 KiB of text.",
+          minItems: 3,
+          maxItems: 128,
+        }),
+        outputFilename: s.stringEnum(
+          ["out.mp4", "out.webm", "out.mkv", "out.mp3", "out.wav", "out.gif", "out.png", "out.jpg"],
+          { description: "Single output filename. Maximum 200 MiB." },
+        ),
+      },
+      { required: ["inputURLs", "args", "outputFilename"], additionalProperties: false },
+    ),
+  },
+  {
+    actionName: "ffmpeg_result",
+    operationType: "read",
+    method: "GET",
+    path: "/v1/ffmpeg/result/{sessionID}",
+    tag: "ffmpeg",
+    description: "Get the FFmpeg task result.",
+    successStatuses: [200, 202, 404],
+    pathParams: ["sessionID"],
+    outputSchema: s.union(
+      [
+        s.object("The Fusion API task completed with result data.", {
+          state: s.literal("completed", { description: "Task state." }),
+          data: s.object(
+            "Output file and media metadata.",
+            {
+              downloadURL: s.url("Output download URL for reuse in subsequent actions."),
+              filename: s.string("Output filename."),
+              mimeType: s.string("Output MIME type."),
+              bytes: s.integer("Output size in bytes."),
+              duration: s.number("Media duration in seconds when available."),
+              width: s.number("Video or image width in pixels when available."),
+              height: s.number("Video or image height in pixels when available."),
+            },
+            { required: ["downloadURL", "filename", "mimeType", "bytes"] },
+          ),
+        }),
+        s.object("The Fusion API task is still processing.", {
+          state: s.literal("processing", { description: "Task state." }),
+          progress: s.number("Task progress reported by Fusion API."),
+        }),
+        s.object("The Fusion API task failed or was not found.", {
+          state: s.stringEnum(["failed", "not_found"], { description: "Task state." }),
+          error: s.string("Error message returned by Fusion API."),
+        }),
+      ],
+      { description: "The normalized Fusion API task result." },
+    ),
+    inputFields: [
+      {
+        name: "sessionID",
+        kind: "string",
+        required: true,
+        description: "Task session ID.",
+      },
+    ],
+  },
+  {
+    actionName: "ffmpeg_state",
+    operationType: "read",
+    method: "GET",
+    path: "/v1/ffmpeg/state/{sessionID}",
+    tag: "ffmpeg",
+    description: "Get the FFmpeg task state.",
+    successStatuses: [200, 404],
+    pathParams: ["sessionID"],
+    inputFields: [
+      {
+        name: "sessionID",
+        kind: "string",
+        required: true,
+        description: "Task session ID.",
+      },
+    ],
+  },
   {
     actionName: "oomol_ocr_submit",
     operationType: "write",
@@ -258,7 +395,7 @@ export const fusionApiOperations: FusionApiOperation[] = [
     method: "POST",
     path: "/v1/doubao-text-to-image-seedream/action/generate",
     tag: "doubao-text-to-image-seedream",
-    description: "Generate, edit or decompose images with Seedream Pro or Flash",
+    description: "Generate, edit or decompose images with Seedream 5.5, Pro or Flash",
     successStatuses: [200],
     pathParams: [],
     inputFields: [
@@ -266,8 +403,12 @@ export const fusionApiOperations: FusionApiOperation[] = [
         name: "model",
         kind: "string",
         required: false,
-        description: "Seedream Pro or Flash model ID.",
-        enumValues: ["doubao-seedream-5-0-flash-260915", "doubao-seedream-5-0-pro-260628"],
+        description: "Seedream 5.5, Pro or Flash model ID.",
+        enumValues: [
+          "doubao-seedream-5-0-flash-260915",
+          "doubao-seedream-5-0-pro-260628",
+          "doubao-seedream-5-5-261028",
+        ],
         defaultValue: "doubao-seedream-5-0-flash-260915",
       },
       {
@@ -294,7 +435,7 @@ export const fusionApiOperations: FusionApiOperation[] = [
         name: "response_format",
         kind: "string",
         required: false,
-        description: "Return image URLs or Base64 data.",
+        description: "Return image URLs or Base64 data. Seedream 5.5 layer decomposition requires URLs.",
         enumValues: ["url", "b64_json"],
       },
       {
@@ -311,16 +452,23 @@ export const fusionApiOperations: FusionApiOperation[] = [
         description: "Prompt optimization options: mode is standard or fast (Pro only).",
       },
       {
+        name: "layer_decomposition_options",
+        kind: "object",
+        required: false,
+        description: "5.5 layer options: max_images (2 to 100) and text_recognition.",
+      },
+      {
         name: "layer_decomposition",
         kind: "boolean",
         required: false,
-        description: "Split one input image into a background and up to sixteen layers.",
+        description: "Split one input image into a background and up to 99 layers with 5.5 (16 with Pro or Flash).",
       },
       {
         name: "background",
         kind: "string",
         required: false,
-        description: "Transparent output requires one reference with an alpha channel and PNG output.",
+        description:
+          "Omit for layer decomposition. Transparent output requires PNG. Pro and Flash require one reference with an alpha channel.",
         enumValues: ["opaque", "transparent"],
       },
       {
@@ -446,12 +594,13 @@ export const fusionApiOperations: FusionApiOperation[] = [
     ],
   },
   {
-    actionName: "fal_nano_banana_2_result",
+    actionName: "nano_banana_2_result",
+    outputSchema: nanoBananaResultSchema(),
     operationType: "read",
     method: "GET",
-    path: "/v1/fal-nano-banana-2/result/{sessionID}",
-    tag: "fal-nano-banana-2",
-    description: "Get fal-nano-banana-2 task result",
+    path: "/v1/nano-banana-2/result/{sessionID}",
+    tag: "nano-banana-2",
+    description: "Get the Nano Banana 2 task result.",
     successStatuses: [200, 202, 404],
     pathParams: ["sessionID"],
     inputFields: [
@@ -464,12 +613,12 @@ export const fusionApiOperations: FusionApiOperation[] = [
     ],
   },
   {
-    actionName: "fal_nano_banana_2_state",
+    actionName: "nano_banana_2_state",
     operationType: "read",
     method: "GET",
-    path: "/v1/fal-nano-banana-2/state/{sessionID}",
-    tag: "fal-nano-banana-2",
-    description: "Get fal-nano-banana-2 task state",
+    path: "/v1/nano-banana-2/state/{sessionID}",
+    tag: "nano-banana-2",
+    description: "Get the Nano Banana 2 task state.",
     successStatuses: [200, 404],
     pathParams: ["sessionID"],
     inputFields: [
@@ -482,96 +631,47 @@ export const fusionApiOperations: FusionApiOperation[] = [
     ],
   },
   {
-    actionName: "fal_nano_banana_2_submit",
+    actionName: "nano_banana_2_submit",
     operationType: "write",
     method: "POST",
-    path: "/v1/fal-nano-banana-2/submit",
-    tag: "fal-nano-banana-2",
-    description: "Generate or edit images with Nano Banana 2",
+    path: "/v1/nano-banana-2/submit",
+    tag: "nano-banana-2",
+    description:
+      "Generate or edit one image with Nano Banana 2 at 0.5K to 4K. Describe the scene, or add up to 14 reference images to guide the composition and style.",
     successStatuses: [200],
     pathParams: [],
-    inputFields: [
+    inputFields: [],
+    inputSchema: s.object(
+      "Image generation or editing input.",
       {
-        name: "prompt",
-        kind: "string",
-        required: true,
-        description: "Text prompt for image generation or editing",
+        prompt: s.string({ minLength: 1, description: "Text prompt for image generation or editing." }),
+        imageURLs: s.array(s.url("Reference image URL."), {
+          minItems: 1,
+          maxItems: 14,
+          description: "Optional reference images for generation or editing, up to 14 images.",
+        }),
+        aspectRatio: s.stringEnum(
+          ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "1:4", "1:8", "4:1", "8:1"],
+          { default: "1:1", description: "Output image aspect ratio." },
+        ),
+        resolution: s.stringEnum(["0.5K", "1K", "2K", "4K"], {
+          default: "1K",
+          description: "Output image resolution.",
+        }),
+        enableWebSearch: s.boolean({ default: false, description: "Enable web search to assist generation." }),
+        thinkingLevel: s.stringEnum(["minimal", "high"], { description: "Thinking level." }),
       },
-      {
-        name: "imageURLs",
-        kind: "array",
-        required: false,
-        description: "List of reference image URLs for image-to-image generation or editing",
-      },
-      {
-        name: "numImages",
-        kind: "integer",
-        required: false,
-        description: "Number of images to generate",
-        defaultValue: 1,
-        minimum: 1,
-        maximum: 4,
-      },
-      {
-        name: "aspectRatio",
-        kind: "string",
-        required: false,
-        description: "Generated image aspect ratio",
-        enumValues: ["auto", "21:9", "16:9", "3:2", "4:3", "5:4", "1:1", "4:5", "3:4", "2:3", "9:16"],
-        defaultValue: "auto",
-      },
-      {
-        name: "outputFormat",
-        kind: "string",
-        required: false,
-        description: "Output image file format",
-        enumValues: ["jpeg", "png", "webp"],
-        defaultValue: "png",
-      },
-      {
-        name: "safetyTolerance",
-        kind: "string",
-        required: false,
-        description: "Content safety tolerance level, where 1 is the strictest and 6 is the loosest",
-        enumValues: ["1", "2", "3", "4", "5", "6"],
-        defaultValue: "4",
-      },
-      {
-        name: "seed",
-        kind: "integer",
-        required: false,
-        description: "Random seed used to reproduce results with the same input",
-      },
-      {
-        name: "resolution",
-        kind: "string",
-        required: false,
-        description: "Generated image resolution",
-        enumValues: ["0.5K", "1K", "2K", "4K"],
-        defaultValue: "1K",
-      },
-      {
-        name: "limitGenerations",
-        kind: "boolean",
-        required: false,
-        description: "Whether to restrict each prompt round to a single valid result",
-        defaultValue: true,
-      },
-      {
-        name: "enableWebSearch",
-        kind: "boolean",
-        required: false,
-        description: "Whether to enable web-search-enhanced generation",
-      },
-    ],
+      { required: ["prompt"], additionalProperties: false },
+    ),
   },
   {
-    actionName: "fal_nano_banana_pro_result",
+    actionName: "nano_banana_3_result",
+    outputSchema: nanoBananaResultSchema(true),
     operationType: "read",
     method: "GET",
-    path: "/v1/fal-nano-banana-pro/result/{sessionID}",
-    tag: "fal-nano-banana-pro",
-    description: "Get fal-nano-banana-pro task result",
+    path: "/v1/nano-banana-3/result/{sessionID}",
+    tag: "nano-banana-3",
+    description: "Get the Nano Banana 3 task result.",
     successStatuses: [200, 202, 404],
     pathParams: ["sessionID"],
     inputFields: [
@@ -584,12 +684,12 @@ export const fusionApiOperations: FusionApiOperation[] = [
     ],
   },
   {
-    actionName: "fal_nano_banana_pro_state",
+    actionName: "nano_banana_3_state",
     operationType: "read",
     method: "GET",
-    path: "/v1/fal-nano-banana-pro/state/{sessionID}",
-    tag: "fal-nano-banana-pro",
-    description: "Get fal-nano-banana-pro task state",
+    path: "/v1/nano-banana-3/state/{sessionID}",
+    tag: "nano-banana-3",
+    description: "Get the Nano Banana 3 task state.",
     successStatuses: [200, 404],
     pathParams: ["sessionID"],
     inputFields: [
@@ -602,69 +702,69 @@ export const fusionApiOperations: FusionApiOperation[] = [
     ],
   },
   {
-    actionName: "fal_nano_banana_pro_submit",
+    actionName: "nano_banana_3_submit",
     operationType: "write",
     method: "POST",
-    path: "/v1/fal-nano-banana-pro/submit",
-    tag: "fal-nano-banana-pro",
-    description: "Edit images with Nano Banana Pro",
+    path: "/v1/nano-banana-3/submit",
+    tag: "nano-banana-3",
+    description:
+      "Generate or edit images with Nano Banana 3 at 1K to 8K, with PNG or JPEG output. Add up to 14 reference images with their MIME types to guide the result; choose the thinking level to control reasoning effort. For transparent PNG output, set background to transparent. For raster layers, provide a reference image and request separate aligned background and foreground layers in the prompt; use PNG and omit background or set it to auto. All returned layers are included in the task result.",
     successStatuses: [200],
     pathParams: [],
-    inputFields: [
+    inputFields: [],
+    inputSchema: s.object(
+      "Image generation or editing input.",
       {
-        name: "prompt",
-        kind: "string",
-        required: true,
-        description: "Text prompt for image generation or editing",
+        prompt: s.string({ minLength: 1, description: "Text prompt for image generation or editing." }),
+        referenceImages: s.array(
+          s.object(
+            "Reference image.",
+            {
+              url: s.url("Public reference image URL."),
+              contentType: s.stringEnum(["image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"], {
+                description: "Reference image MIME type.",
+              }),
+            },
+            { required: ["url", "contentType"], additionalProperties: false },
+          ),
+          { minItems: 1, maxItems: 14, description: "Optional reference images, up to 14 images." },
+        ),
+        aspectRatio: s.stringEnum(
+          ["auto", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "1:4", "1:8", "4:1", "8:1"],
+          { default: "auto", description: "Output image aspect ratio." },
+        ),
+        resolution: s.stringEnum(["1K", "2K", "4K", "8K"], {
+          default: "1K",
+          description: "Output image resolution.",
+        }),
+        background: s.stringEnum(["auto", "transparent", "opaque"], {
+          description:
+            "Background mode. Defaults to auto when omitted. Transparent requires PNG; for raster layers use auto or omit this field.",
+        }),
+        outputFormat: s.stringEnum(["png", "jpeg"], { default: "png", description: "Output image format." }),
+        thinkingLevel: s.stringEnum(["minimal", "medium", "high"], {
+          default: "medium",
+          description: "Thinking level.",
+        }),
       },
       {
-        name: "imageUrls",
-        kind: "array",
-        required: false,
-        description: "List of reference image URLs for image-to-image generation or editing",
+        required: ["prompt"],
+        additionalProperties: false,
+        not: s.object(
+          { background: s.literal("transparent"), outputFormat: s.literal("jpeg") },
+          { required: ["background", "outputFormat"], additionalProperties: true },
+        ),
       },
-      {
-        name: "aspectRatio",
-        kind: "string",
-        required: false,
-        description: "Generated image aspect ratio",
-        enumValues: ["21:9", "16:9", "3:2", "4:3", "5:4", "1:1", "4:5", "3:4", "2:3", "9:16"],
-        defaultValue: "1:1",
-      },
-      {
-        name: "outputFormat",
-        kind: "string",
-        required: false,
-        description: "Output image file format",
-        enumValues: ["png", "jpeg", "webp", "jpg"],
-        defaultValue: "png",
-      },
-      {
-        name: "resolution",
-        kind: "string",
-        required: false,
-        description: "Generated image resolution",
-        enumValues: ["1K", "2K", "4K"],
-        defaultValue: "1K",
-      },
-      {
-        name: "numImages",
-        kind: "number",
-        required: false,
-        description: "Number of images to generate",
-        defaultValue: 1,
-        minimum: 1,
-        maximum: 8,
-      },
-    ],
+    ),
   },
   {
-    actionName: "fal_nano_banana_result",
+    actionName: "nano_banana_pro_result",
+    outputSchema: nanoBananaResultSchema(),
     operationType: "read",
     method: "GET",
-    path: "/v1/fal-nano-banana/result/{sessionID}",
-    tag: "fal-nano-banana",
-    description: "Get fal-nano-banana task result",
+    path: "/v1/nano-banana-pro/result/{sessionID}",
+    tag: "nano-banana-pro",
+    description: "Get the Nano Banana Pro task result.",
     successStatuses: [200, 202, 404],
     pathParams: ["sessionID"],
     inputFields: [
@@ -677,12 +777,12 @@ export const fusionApiOperations: FusionApiOperation[] = [
     ],
   },
   {
-    actionName: "fal_nano_banana_state",
+    actionName: "nano_banana_pro_state",
     operationType: "read",
     method: "GET",
-    path: "/v1/fal-nano-banana/state/{sessionID}",
-    tag: "fal-nano-banana",
-    description: "Get fal-nano-banana task state",
+    path: "/v1/nano-banana-pro/state/{sessionID}",
+    tag: "nano-banana-pro",
+    description: "Get the Nano Banana Pro task state.",
     successStatuses: [200, 404],
     pathParams: ["sessionID"],
     inputFields: [
@@ -695,49 +795,34 @@ export const fusionApiOperations: FusionApiOperation[] = [
     ],
   },
   {
-    actionName: "fal_nano_banana_submit",
+    actionName: "nano_banana_pro_submit",
     operationType: "write",
     method: "POST",
-    path: "/v1/fal-nano-banana/submit",
-    tag: "fal-nano-banana",
-    description: "Edit images with Nano Banana",
+    path: "/v1/nano-banana-pro/submit",
+    tag: "nano-banana-pro",
+    description:
+      "Generate or edit one image with Nano Banana Pro at 1K, 2K, or 4K. Describe the scene, or add up to 14 reference images to guide the composition and style.",
     successStatuses: [200],
     pathParams: [],
-    inputFields: [
+    inputFields: [],
+    inputSchema: s.object(
+      "Image generation or editing input.",
       {
-        name: "prompt",
-        kind: "string",
-        required: true,
-        description: "Text prompt for image generation or editing",
+        prompt: s.string({ minLength: 1, description: "Text prompt for image generation or editing." }),
+        imageURLs: s.array(s.url("Reference image URL."), {
+          minItems: 1,
+          maxItems: 14,
+          description: "Optional reference images for generation or editing, up to 14 images.",
+        }),
+        aspectRatio: s.stringEnum(["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"], {
+          default: "1:1",
+          description: "Output image aspect ratio.",
+        }),
+        resolution: s.stringEnum(["1K", "2K", "4K"], { default: "1K", description: "Output image resolution." }),
+        enableWebSearch: s.boolean({ default: false, description: "Enable web search to assist generation." }),
       },
-      {
-        name: "imageURLs",
-        kind: "array",
-        required: false,
-        description: "List of reference image URLs for image-to-image generation or editing",
-      },
-      {
-        name: "numImages",
-        kind: "integer",
-        required: false,
-        description: "Number of images to generate",
-        minimum: 1,
-      },
-      {
-        name: "outputFormat",
-        kind: "string",
-        required: false,
-        description: "Output image file format",
-        enumValues: ["jpeg", "png", "webp"],
-      },
-      {
-        name: "aspectRatio",
-        kind: "string",
-        required: false,
-        description: "Generated image aspect ratio",
-        enumValues: ["21:9", "1:1", "4:3", "3:2", "2:3", "5:4", "4:5", "3:4", "16:9", "9:16"],
-      },
-    ],
+      { required: ["prompt"], additionalProperties: false },
+    ),
   },
   {
     actionName: "fal_qwen_image_layered_result",
@@ -2542,8 +2627,8 @@ export const fusionApiOperations: FusionApiOperation[] = [
         kind: "string",
         required: false,
         description: "Video generation model",
-        enumValues: ["doubao-seedance-2-0-260128", "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-5-260628"],
-        defaultValue: "doubao-seedance-2-0-260128",
+        enumValues: ["doubao-seedance-2-5-260628"],
+        defaultValue: "doubao-seedance-2-5-260628",
       },
       {
         name: "prompt",
@@ -2638,7 +2723,7 @@ export const fusionApiOperations: FusionApiOperation[] = [
         kind: "integer",
         required: false,
         description:
-          "Video duration in seconds. Supported values depend on the selected model; use -1 to let the model choose automatically. Unsupported values are rejected by the upstream API.",
+          "Video duration in seconds. Seedance 2.5 supports 4 to 30 seconds or -1 (auto; edit mode requires -1).",
         defaultValue: 5,
       },
       {

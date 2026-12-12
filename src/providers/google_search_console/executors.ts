@@ -1,4 +1,5 @@
 import type { CredentialValidators, ProviderExecutors, ProviderProxyExecutor } from "../../core/types.ts";
+import type { ProviderOAuthRuntime } from "../../oauth/oauth-token.ts";
 import type { ProviderActionHandlers } from "../provider-executors.ts";
 import type { OAuthProviderContext } from "../provider-executors.ts";
 
@@ -10,6 +11,7 @@ import {
   pickOptionalInteger,
   pickOptionalString as pickNonEmptyString,
 } from "../../core/cast.ts";
+import { revokeAccessToken } from "../gmail/shared/revocation.ts";
 import {
   defineGoogleProviderExecutors,
   googleBearerProxyAuth,
@@ -265,6 +267,7 @@ function buildSearchAnalyticsBody(input: Record<string, unknown>) {
     rowLimit: pickOptionalInteger(input, "rowLimit"),
     startRow: pickOptionalInteger(input, "startRow"),
     dataState: pickNonEmptyString(input, "dataState"),
+    scope: pickNonEmptyString(input, "scope"),
   });
 }
 
@@ -294,7 +297,7 @@ function normalizeSearchAnalyticsRow(value: unknown) {
     clicks: optionalNumber(payload.clicks) ?? 0,
     impressions: optionalNumber(payload.impressions) ?? 0,
     ctr: optionalNumber(payload.ctr) ?? 0,
-    position: optionalNumber(payload.position) ?? 0,
+    position: optionalNumber(payload.position),
   };
 }
 
@@ -414,3 +417,5 @@ export const proxy: ProviderProxyExecutor = defineProviderProxy({
   baseUrl: "https://www.googleapis.com/webmasters/v3",
   auth: googleBearerProxyAuth(googleSearchConsoleOAuthScopes),
 });
+
+export const oauth: ProviderOAuthRuntime = { revokeAccessToken };

@@ -23,6 +23,7 @@ import {
 } from "../provider-proxy.ts";
 import {
   createProviderFetch,
+  isAbortLikeError,
   ProviderRequestError,
   providerUserAgent,
   requiredInputString,
@@ -313,8 +314,8 @@ async function requestMopinionJson(input: {
     response = await input.fetcher(url, {
       method: "GET",
       headers: {
-        accept: "application/json",
-        version: mopinionApiVersion,
+        "accept": "application/json",
+        "version": mopinionApiVersion,
         "user-agent": providerUserAgent,
         "x-auth-token": createMopinionAuthToken({
           ...input.credentials,
@@ -325,7 +326,7 @@ async function requestMopinionJson(input: {
     });
   } catch (error) {
     throw new ProviderRequestError(
-      error instanceof DOMException && error.name === "AbortError" ? 504 : 502,
+      isAbortLikeError(error) ? 504 : 502,
       error instanceof Error ? error.message : "Mopinion request failed",
     );
   }

@@ -4,7 +4,7 @@ import type { ProviderActionHandlers, ApiKeyProviderContext } from "../provider-
 import { compactObject, optionalRecord, optionalString, requiredString } from "../../core/cast.ts";
 import { defineApiKeyProviderExecutors } from "../provider-executors.ts";
 import { defineProviderProxy } from "../provider-proxy.ts";
-import { ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
+import { isAbortLikeError, ProviderRequestError, providerUserAgent } from "../provider-runtime.ts";
 
 const service = "userflow";
 const userflowApiBaseUrl = "https://api.userflow.com";
@@ -132,7 +132,7 @@ async function requestUserflow(
     });
   } catch (error) {
     throw new ProviderRequestError(
-      error instanceof Error && error.name === "AbortError" ? 504 : 502,
+      isAbortLikeError(error) ? 504 : 502,
       error instanceof Error ? `Userflow request failed: ${error.message}` : "Userflow request failed",
     );
   }
@@ -143,8 +143,8 @@ async function requestUserflow(
 
 function userflowHeaders(apiKey: string, hasBody = false): Headers {
   const headers = new Headers({
-    accept: "application/json",
-    authorization: `Bearer ${apiKey}`,
+    "accept": "application/json",
+    "authorization": `Bearer ${apiKey}`,
     "user-agent": providerUserAgent,
     "userflow-version": userflowApiVersion,
   });
